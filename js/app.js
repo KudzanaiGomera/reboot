@@ -222,7 +222,44 @@ const REBOOT = (() => {
   window.REBOOT={state,save};
   document.addEventListener('DOMContentLoaded',()=>{
     UI.init();
-    if('serviceWorker' in navigator)navigator.serviceWorker.register('./service-worker.js').catch(()=>toast('Offline support could not be enabled'));
+    if('serviceWorker' in navigator){
+      const isStandalone=matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+      const isMobile=/Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+      let waitingWorker=null;
+      let refreshing=false;
+      const banner=document.querySelector('#update-banner');
+      const activateUpdate=()=>{
+        if(waitingWorker) waitingWorker.postMessage({type:'SKIP_WAITING'});
+      };
+      const showUpdate=(worker)=>{
+        waitingWorker=worker;
+        banner.hidden=false;
+        if(isStandalone && isMobile){
+          banner.querySelector('span').textContent='Installing and refreshing automatically…';
+          setTimeout(activateUpdate,900);
+        }
+      };
+      navigator.serviceWorker.addEventListener('controllerchange',()=>{
+        if(refreshing) return;
+        refreshing=true;
+        window.location.reload();
+      });
+      document.querySelector('#update-app').addEventListener('click',activateUpdate);
+      navigator.serviceWorker.register('./service-worker.js').then(registration=>{
+        if(registration.waiting) showUpdate(registration.waiting);
+        registration.addEventListener('updatefound',()=>{
+          const worker=registration.installing;
+          if(!worker) return;
+          worker.addEventListener('statechange',()=>{
+            if(worker.state==='installed' && navigator.serviceWorker.controller) showUpdate(worker);
+          });
+        });
+        const checkForUpdate=()=>registration.update().catch(()=>{});
+        document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible') checkForUpdate();});
+        window.addEventListener('focus',checkForUpdate);
+        setInterval(checkForUpdate,15*60*1000);
+      }).catch(()=>toast('Offline support could not be enabled'));
+    }
   });
   return {App,Views,UI,state,save};
 })();

@@ -56,12 +56,19 @@ const REBOOT = (() => {
       if(!state.onboardingDone){Onboarding.open(()=>this.enter())}else this.enter();
     },
     enter(){
-      document.querySelector('#site-header').hidden=true;document.querySelector('main').hidden=true;document.querySelector('.site-footer').hidden=true;
+      const header=document.querySelector('#site-header');
+      const main=document.querySelector('main');
+      const footer=document.querySelector('.site-footer');
+      [header,main,footer].forEach(element=>{element.hidden=true;element.style.display='none';});
       document.querySelector('#app-shell').hidden=false;document.querySelector('#app-shell').style.display='grid';window.scrollTo(0,0);
       this.navigate(state.lastView||'dashboard');
     },
     close(){
-      document.querySelector('#site-header').hidden=false;document.querySelector('main').hidden=false;document.querySelector('.site-footer').hidden=false;
+      const header=document.querySelector('#site-header');
+      const main=document.querySelector('main');
+      const footer=document.querySelector('.site-footer');
+      [header,main,footer].forEach(element=>{element.hidden=false;element.style.display='';});
+      header.style.display='';
       document.querySelector('#app-shell').hidden=true;document.querySelector('#app-shell').style.display='none';
     },
     navigate(view){

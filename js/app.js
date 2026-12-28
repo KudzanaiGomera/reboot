@@ -86,7 +86,7 @@ const REBOOT = (() => {
     render(){
       const q=this.questions[this.step];if(!q){this.finish();return}
       const selected=this.answers[q.key]||[];const values=Array.isArray(selected)?selected:[selected];
-      document.querySelector('#onboarding-content').innerHTML=`<p class="eyebrow">Personal reset · ${this.step+1} of ${this.questions.length}</p><div class="onboarding-progress"><i style="width:${(this.step+1)/this.questions.length*100}%"></i></div><h2 id="onboarding-title">${esc(q.title)}</h2><div class="choice-list">${q.options.map(o=>`<button type="button" class="choice ${values.includes(o)?'selected':''}" data-choice="${esc(o)}">${esc(o)}</button>`).join('')}</div><div class="onboarding-actions"><button type="button" class="text-link" id="skip-onboarding">Skip for now</button><button type="button" class="btn btn-primary" id="onboarding-next">${this.step===this.questions.length-1?'Create my plan':'Continue'} →</button></div>`;
+      document.querySelector('#onboarding-content').innerHTML=`<p class="eyebrow">Personal reset · ${this.step+1} of ${this.questions.length}</p><div class="onboarding-progress"><i style="width:${(this.step+1)/this.questions.length*100}%"></i></div><h2 id="onboarding-title">${esc(q.title)}</h2><div class="choice-list">${q.options.map(o=>`<button type="button" class="choice ${values.includes(o)?'selected':''}" data-choice="${esc(o)}">${esc(o)}</button>`).join('')}</div><div class="onboarding-actions"><button type="button" class="skip-onboarding-button" id="skip-onboarding">Skip for now</button><button type="button" class="btn btn-primary" id="onboarding-next">${this.step===this.questions.length-1?'Create my plan':'Continue'} →</button></div>`;
       document.querySelectorAll('[data-choice]').forEach(btn=>btn.onclick=()=>{
         if(q.multi){const key=q.key;this.answers[key]=this.answers[key]||[];const i=this.answers[key].indexOf(btn.dataset.choice);i>=0?this.answers[key].splice(i,1):this.answers[key].push(btn.dataset.choice)}
         else this.answers[q.key]=btn.dataset.choice;
@@ -107,7 +107,33 @@ const REBOOT = (() => {
     dashboard(el){
       const day=today(),done=(state.completions[day]||[]).length,total=state.habits.length,pct=total?Math.round(done/total*100):0;
       const streak=Progress.streak();
-      el.innerHTML=`<div class="view-grid"><section class="welcome-card"><div><p class="eyebrow">Today's reset</p><h2>Welcome back.</h2><p>${esc(Onboarding.answers.goal||state.onboarding.goal||'One intentional choice at a time.')}</p></div><div class="progress-ring" style="--p:${pct}% " data-value="${pct}%"></div></section><section class="card metric-card"><p>Focus today</p><b>${Views.focusMinutes(day)}m</b><p>intentional minutes</p></section><section class="card metric-card"><p>Streak</p><b>${streak}</b><p>active days</p></section><section class="card span-8"><h3>Today's habits</h3><div class="habits-list">${state.habits.slice(0,4).map(h=>`<div class="habit-row ${state.completions[day]?.includes(h.id)?'done':''}"><button class="habit-check" data-dash-habit="${h.id}" type="button" aria-label="Toggle ${esc(h.name)}">✓</button><span class="habit-name">${esc(h.name)}</span></div>`).join('')}</div></section><section class="card span-4"><h3>Active challenge</h3><p>${state.challenge?`${esc(state.challenge.name)} · Day ${Math.min(state.challenge.day,state.challenge.days)} of ${state.challenge.days}`:'No active challenge'}</p><button class="btn btn-primary" data-go="challenges">${state.challenge?'View challenge':'Choose challenge'}</button></section><section class="card span-12"><h3>Quick actions</h3><div class="quick-actions"><button class="btn" data-go="focus">Start focus</button><button class="btn" data-go="habits">Add habit</button><button class="btn" data-go="journal">Write reflection</button></div></section><section class="quote-card card">“Attention is the beginning of devotion.” — Mary Oliver</section></div>`;
+      el.innerHTML=`<div class="dashboard-grid">
+        <section class="card dashboard-welcome">
+          <div class="dashboard-welcome-copy">
+            <p class="eyebrow">Today's reset</p>
+            <h2>Welcome back.</h2>
+            <p>${esc(Onboarding.answers.goal||state.onboarding.goal||'One intentional choice at a time.')}</p>
+          </div>
+          <div class="progress-ring" style="--p:${pct}% " data-value="${pct}%"></div>
+        </section>
+        <section class="dashboard-metrics">
+          <article class="card metric-card"><p>Focus today</p><b>${Views.focusMinutes(day)}m</b><p>intentional minutes</p></article>
+          <article class="card metric-card"><p>Streak</p><b>${streak}</b><p>active days</p></article>
+        </section>
+        <section class="card dashboard-habits">
+          <div class="card-heading"><h3>Today's habits</h3><span>${done} of ${total} complete</span></div>
+          <div class="habits-list">${state.habits.slice(0,5).map(h=>`<div class="habit-row ${state.completions[day]?.includes(h.id)?'done':''}"><button class="habit-check" data-dash-habit="${h.id}" type="button" aria-label="Toggle ${esc(h.name)}">✓</button><span class="habit-name">${esc(h.name)}</span></div>`).join('')}</div>
+        </section>
+        <section class="card dashboard-challenge">
+          <div class="card-heading"><h3>Active challenge</h3></div>
+          <p>${state.challenge?`${esc(state.challenge.name)} · Day ${Math.min(state.challenge.day,state.challenge.days)} of ${state.challenge.days}`:'No active challenge. Choose a reset that fits the time you want to protect.'}</p>
+          <button class="btn btn-primary" data-go="challenges">${state.challenge?'View challenge':'Choose challenge'}</button>
+        </section>
+        <section class="card dashboard-actions">
+          <h3>Quick actions</h3>
+          <div class="quick-actions"><button class="btn" data-go="focus">Start focus</button><button class="btn" data-go="habits">Manage habits</button><button class="btn" data-go="journal">Write reflection</button></div>
+        </section>
+      </div>`;
       el.querySelectorAll('[data-dash-habit]').forEach(b=>b.onclick=()=>{Views.toggleHabit(b.dataset.dashHabit);this(el)});
       el.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>App.navigate(b.dataset.go));
     },

@@ -44,8 +44,42 @@ const REBOOT = (() => {
       document.querySelector('#header-start').addEventListener('click',()=>App.open());
       document.querySelector('#bottom-start').addEventListener('click',()=>App.open());
       document.querySelector('#exit-app').addEventListener('click',()=>App.close());
-      document.querySelector('#mobile-menu').addEventListener('click',()=>document.querySelector('.sidebar').classList.toggle('open'));
-      document.querySelectorAll('[data-view]').forEach(btn=>btn.addEventListener('click',()=>{App.navigate(btn.dataset.view);document.querySelector('.sidebar').classList.remove('open')}));
+      const shell=document.querySelector('#app-shell');
+      const sidebar=document.querySelector('.sidebar');
+      const backdrop=document.querySelector('#sidebar-backdrop');
+      const isMobile=()=>matchMedia('(max-width: 900px)').matches;
+      const closeSidebar=()=>{
+        if(isMobile()){
+          sidebar.classList.remove('open');
+          backdrop.hidden=true;
+        }else{
+          shell.classList.add('sidebar-collapsed');
+        }
+      };
+      const openSidebar=()=>{
+        if(isMobile()){
+          sidebar.classList.add('open');
+          backdrop.hidden=false;
+        }else{
+          shell.classList.remove('sidebar-collapsed');
+        }
+      };
+      document.querySelector('#mobile-menu').addEventListener('click',()=>{
+        if(isMobile()) sidebar.classList.contains('open')?closeSidebar():openSidebar();
+        else shell.classList.contains('sidebar-collapsed')?openSidebar():closeSidebar();
+      });
+      document.querySelector('#sidebar-close').addEventListener('click',closeSidebar);
+      backdrop.addEventListener('click',closeSidebar);
+      document.querySelectorAll('[data-view]').forEach(btn=>btn.addEventListener('click',()=>{
+        App.navigate(btn.dataset.view);
+        if(isMobile()) closeSidebar();
+      }));
+      window.addEventListener('resize',()=>{
+        if(!isMobile()){
+          sidebar.classList.remove('open');
+          backdrop.hidden=true;
+        }
+      });
       document.querySelector('#app-date').textContent=new Intl.DateTimeFormat(undefined,{weekday:'long',month:'long',day:'numeric'}).format(new Date());
       if('Notification' in window && Notification.permission==='default'){} // Permission is requested only for timer completion.
     }

@@ -1,4 +1,4 @@
-const CACHE = 'reboot-v4';
+const CACHE = 'reboot-v5';
 const CORE = ['./','./index.html','./offline.html','./css/styles.css','./js/app.js','./manifest.webmanifest','./assets/icon.svg','./assets/icon-192.png','./assets/icon-512.png','./assets/icon-192.svg','./assets/icon-512.svg'];
 
 self.addEventListener('install', event => {

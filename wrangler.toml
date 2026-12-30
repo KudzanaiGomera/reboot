@@ -1,0 +1,12 @@
+name = "reboot"
+main = "worker.js"
+compatibility_date = "2026-12-29"
+
+[assets]
+directory = "."
+binding = "ASSETS"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "reboot"
+database_id = "7b516519-fb6e-4339-b6c6-784d70a70999"

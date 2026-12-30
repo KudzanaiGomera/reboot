@@ -26,26 +26,41 @@ Then open `http://localhost:8080`. Node.js is not required at runtime.
 - JSON data export/import and clear-data controls
 - Installable PWA, offline fallback and cached essential assets
 
-All application data is stored in LocalStorage in the current browser/device. It is not automatically synchronized.
+Application data is stored in LocalStorage as an offline cache. Cloudflare Workers with Firebase Authentication and D1 enable account login and cross-device synchronization.
 
-## GitHub Pages deployment
+## Cloudflare login and database persistence
 
-1. Create a GitHub repository and upload this project (including `.github/workflows/deploy.yml`).
-2. Push to the `main` branch.
-3. In **Repository Settings → Pages**, set **Source** to **GitHub Actions**.
-4. Open the **Actions** tab. The “Deploy REBOOT to GitHub Pages” workflow will publish the repository.
-5. Use the URL shown by the workflow or the Pages settings (normally `https://<owner>.github.io/<repository>/`).
-6. To update, commit and push changes to `main`; the workflow runs again.
+REBOOT runs as a Cloudflare Worker with Firebase Authentication and D1 for private per-account data.
 
-The application uses relative paths and is intended for a project-subdirectory GitHub Pages URL. Configure Pages before sharing the URL, and allow a few minutes for DNS and certificate propagation.
+1. Create a D1 database named `reboot`.
+2. Bind it to the Worker as `DB`.
+3. Apply `migrations/0001_create_user_state.sql`.
+4. Configure Firebase Authentication and add the Worker hostname to Firebase Authorized domains.
+5. Deploy with `npx.cmd --yes wrangler@latest deploy`.
+6. Sign in in the app; authenticated account state is stored in D1.
+
+The application remains usable in local/static mode without cloud bindings. In cloud mode, sign-in and sign-out are handled by Firebase, and account state is stored in D1. Browser notifications are opt-in and are used for focus-session and challenge completion.
+
+For local Worker development, run `npx.cmd --yes wrangler@latest dev`.
+
+## Cloudflare Worker deployment
+
+Authenticate and deploy from the repository:
+
+```sh
+npx.cmd --yes wrangler@latest login
+npx.cmd --yes wrangler@latest deploy
+```
+
+The live frontend is served from the `reboot` Worker, and `/api/*` handles authenticated D1 persistence.
 
 ## PWA notes
 
-GitHub Pages HTTPS is suitable for service workers. The manifest and service worker use repository-relative paths and the service worker has a repository-root scope when deployed from the project root. Unregistering old service workers in browser developer tools can help when testing cache changes locally.
+Workers HTTPS is suitable for service workers. The manifest and service worker use repository-relative paths. Unregistering old service workers in browser developer tools can help when testing cache changes locally.
 
 ## Privacy
 
-REBOOT has no account, backend, advertising or analytics. Browser notifications are optional and only requested in connection with timer completion. Clear all data from the in-app Settings page whenever needed.
+REBOOT's static/local mode has no account or backend. Cloudflare deployments use Firebase for login and D1 for account synchronization. Browser notifications are optional and require explicit permission. Clear all data from the in-app Settings page whenever needed.
 
 ## License
 

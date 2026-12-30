@@ -2,13 +2,15 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, shrink-to-fit=no">
   <meta name="theme-color" content="#101311">
   <meta name="description" content="REBOOT — Reset your mind. Reclaim your time.">
   <title>REBOOT — Digital Wellness</title>
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="./assets/icon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="./css/styles.css">
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js" defer></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to content</a>
@@ -25,6 +27,7 @@
       </nav>
       <div class="header-actions">
         <button class="icon-btn" id="theme-toggle" type="button" aria-label="Switch theme" title="Switch theme"></button>
+        <button class="btn btn-small" id="header-auth" type="button">Sign in</button>
         <button class="btn btn-small" id="header-start" type="button">Open app</button>
       </div>
     </header>
@@ -61,7 +64,7 @@
           <article><span class="feature-icon">◷</span><h3>Focus sessions</h3><p>Choose a timer and give one thing your full attention.</p></article>
           <article><span class="feature-icon">✓</span><h3>Daily habits</h3><p>Create routines that support the life you want, not perfect streaks.</p></article>
           <article><span class="feature-icon">↗</span><h3>Gentle progress</h3><p>See patterns clearly without comparison or pressure.</p></article>
-          <article><span class="feature-icon">⌁</span><h3>Private by default</h3><p>No account, ads or tracking. Your data stays in this browser.</p></article>
+          <article><span class="feature-icon">⌁</span><h3>Private by default</h3><p>Use locally or sign in through Cloudflare Access to sync private account data.</p></article>
         </div>
       </section>
 
@@ -70,7 +73,7 @@
           <p class="eyebrow">Privacy first</p>
           <h2>Your attention is yours.</h2>
         </div>
-        <p>REBOOT stores your preferences and entries locally on this device. It does not automatically synchronise across devices. Export a backup whenever you want to keep or move your data.</p>
+        <p>REBOOT stores preferences and entries locally as an offline cache. Cloudflare deployments can additionally sync account data through Cloudflare Access and D1. Export a backup whenever you want to keep or move your data.</p>
       </section>
 
       <section class="final-cta">
@@ -107,6 +110,9 @@
         <header class="app-header">
           <button class="icon-btn mobile-menu" id="mobile-menu" type="button" aria-label="Open navigation">☰</button>
           <div><p id="app-date"></p><h1 id="app-title">Dashboard</h1></div>
+          <span id="account-name" class="account-name"></span>
+          <button class="btn btn-small" id="app-auth-login" type="button">Sign in</button>
+          <button class="btn btn-small" id="app-logout" type="button" hidden>Log out</button>
           <button class="icon-btn" id="app-theme-toggle" type="button" aria-label="Switch theme"></button>
         </header>
         <div id="app-content" class="app-content" tabindex="-1"></div>
@@ -125,6 +131,21 @@
     <div class="modal-card onboarding-card">
       <button class="modal-close" id="onboarding-close" type="button" aria-label="Close onboarding">×</button>
       <div id="onboarding-content"></div>
+    </div>
+  </div>
+  <div class="modal" id="auth-modal" role="dialog" aria-modal="true" aria-labelledby="auth-title" hidden>
+    <div class="modal-card auth-card">
+      <button class="modal-close" id="auth-close" type="button" aria-label="Close sign-in">×</button>
+      <p class="eyebrow">Your REBOOT account</p>
+      <h2 id="auth-title">Sign in</h2>
+      <form id="auth-form" class="form-grid">
+        <label>Email<input id="auth-email" name="email" type="email" autocomplete="email" required></label>
+        <label>Password<input id="auth-password" name="password" type="password" autocomplete="current-password" minlength="6" required></label>
+        <button class="btn btn-primary" id="auth-submit" type="submit">Sign in</button>
+      </form>
+      <p id="auth-error" class="auth-error" role="alert"></p>
+      <button class="btn google-btn" id="google-sign-in" type="button">Continue with Google</button>
+      <p class="auth-switch"><span id="auth-switch-copy">New to REBOOT?</span> <button id="auth-switch" type="button">Create an account</button></p>
     </div>
   </div>
   <div class="toast-region" id="toast-region" aria-live="polite" aria-atomic="true"></div>

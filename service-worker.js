@@ -1,4 +1,4 @@
-const CACHE = 'reboot-v5';
+const CACHE = 'reboot-v8';
 const CORE = ['./','./index.html','./offline.html','./css/styles.css','./js/app.js','./manifest.webmanifest','./assets/icon.svg','./assets/icon-192.png','./assets/icon-512.png','./assets/icon-192.svg','./assets/icon-512.svg'];
 
 self.addEventListener('install', event => {
@@ -14,6 +14,25 @@ self.addEventListener('activate', event => {
 
 self.addEventListener('message', event => {
   if (event.data && event.data.type === 'SKIP_WAITING') self.skipWaiting();
+  if (event.data && event.data.type === 'SHOW_NOTIFICATION') {
+    const {title, options} = event.data;
+    event.waitUntil(self.registration.showNotification(title, options));
+  }
+});
+
+self.addEventListener('notificationclick', event => {
+  event.notification.close();
+  event.waitUntil(
+    self.clients.matchAll({type:'window',includeUncontrolled:true}).then(clients => {
+      const url = new URL('./', self.location.origin).href;
+      const existing = clients.find(client => client.url.startsWith(self.location.origin));
+      if (existing) {
+        existing.focus();
+        return existing.navigate(url);
+      }
+      return clients.openWindow(url);
+    })
+  );
 });
 
 self.addEventListener('fetch', event => {

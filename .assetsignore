@@ -1,0 +1,7 @@
+.git/**
+.wrangler/**
+functions/**
+migrations/**
+wrangler.toml
+README.md
+LICENSE

@@ -4,6 +4,7 @@ const REBOOT = (() => {
   const KEY = 'reboot-state-v1';
   const defaults = {
     onboardingDone:false, onboarding:{}, theme:matchMedia('(prefers-color-scheme: light)').matches?'light':'dark',
+    notificationsEnabled:false,
     habits:[
       {id:'h1',name:'Avoid social media in the morning',done:false},
       {id:'h2',name:'Read for 15 minutes',done:false},
@@ -20,14 +21,215 @@ const REBOOT = (() => {
     try{
       const stored=JSON.parse(localStorage.getItem(KEY)||'null');
       if(!stored || typeof stored !== 'object') return clone(defaults);
-      return {...clone(defaults),...stored, habits:Array.isArray(stored.habits)?stored.habits:clone(defaults.habits)};
+      const habits=Array.isArray(stored.habits)?stored.habits:clone(defaults.habits);
+      return {...clone(defaults),...stored, habits:habits.map(h=>({...h,frequency:h.frequency||'daily'}))};
     }catch{return clone(defaults)}
   }
   let state=load();
-  const save=()=>localStorage.setItem(KEY,JSON.stringify(state));
   const today=()=>new Date().toISOString().slice(0,10);
+  const periodKey=(frequency)=>{
+    const date=new Date();
+    if(frequency==='monthly') return `month-${date.getFullYear()}-${String(date.getMonth()+1).padStart(2,'0')}`;
+    if(frequency==='weekly'){
+      const start=new Date(date);
+      start.setDate(date.getDate()-((date.getDay()+6)%7));
+      return `week-${start.toISOString().slice(0,10)}`;
+    }
+    return today();
+  };
   const esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-  const toast=(message)=>{const region=document.querySelector('#toast-region');const el=document.createElement('div');el.className='toast';el.textContent=message;region.append(el);setTimeout(()=>el.remove(),3200)};
+  const toast=(message)=>{const region=document.querySelector('#toast-region');region.replaceChildren();const el=document.createElement('div');el.className='toast';el.textContent=message;region.append(el);setTimeout(()=>el.remove(),3200)};
+  async function showNotification(title, body){
+    if(!state.notificationsEnabled || !('Notification' in window) || Notification.permission!=='granted') return;
+    const options={
+      body,
+      icon:'./assets/icon-192.png',
+      badge:'./assets/icon-192.png',
+      tag:`reboot-${title.toLowerCase().replace(/[^a-z0-9]+/g,'-')}`,
+      renotify:true,
+      requireInteraction:false
+    };
+    try{
+      if(navigator.serviceWorker?.controller){
+        const registration=await navigator.serviceWorker.ready;
+        await registration.showNotification(title,options);
+      }else{
+        new Notification(title,options);
+      }
+    }catch{
+      try{new Notification(title,options)}catch{}
+    }
+  }
+  const Auth={
+    mode:'local',user:null,saveTimer:null,service:null,signUp:false,ready:null,syncStatus:'Local mode',
+    async init(){
+      if(!window.firebase?.initializeApp){
+        this.ready=Promise.resolve();
+        this.updateUi();
+        return;
+      }
+      if(this.ready) return this.ready;
+      this.ready=new Promise(resolve=>{
+        this.resolveReady=resolve;
+      });
+      if(!this.service){
+        const firebaseConfig={
+          apiKey:'AIzaSyBmvc9OFSOv8rnzRXz_WHnWqnh810Fgfu8',
+          authDomain:'reboot-82a94.firebaseapp.com',
+          projectId:'reboot-82a94',
+          storageBucket:'reboot-82a94.firebasestorage.app',
+          messagingSenderId:'223486417046',
+          appId:'1:223486417046:web:1e62b35bc201cc8173cab7',
+          measurementId:'G-PHMFFQVY44'
+        };
+        firebase.initializeApp(firebaseConfig);
+        this.service=firebase.auth();
+        this.mode='cloud';
+        if(location.hash.startsWith('#app/')){
+          document.body.classList.add('auth-restoring');
+          document.querySelector('#site-header').hidden=true;
+          document.querySelector('main').hidden=true;
+          document.querySelector('.site-footer').hidden=true;
+          document.querySelector('#app-shell').hidden=false;
+          document.querySelector('#app-shell').style.display='grid';
+        }
+        this.service.onAuthStateChanged(async user=>{
+          this.user=user;
+          this.mode=user?'cloud':'local';
+          try{
+            if(user) await this.load();
+            this.syncStatus=user?'Cloud sync active':'Local mode';
+          }catch{
+            this.syncStatus='Cloud sync unavailable';
+          }finally{
+            this.updateUi();
+            this.resolveReady();
+            document.body.classList.remove('auth-restoring');
+            if(user && location.hash.startsWith('#app/')){
+              const header=document.querySelector('#site-header');
+              const main=document.querySelector('main');
+              const footer=document.querySelector('.site-footer');
+              [header,main,footer].forEach(element=>{element.hidden=true;element.style.display='none';});
+              document.querySelector('#app-shell').hidden=false;
+              document.querySelector('#app-shell').style.display='grid';
+              App.navigate(state.lastView||'dashboard');
+            }
+          }
+        });
+      }
+      this.bindModal();
+      this.updateUi();
+      return this.ready;
+    },
+    bindModal(){
+      const modal=document.querySelector('#auth-modal');
+      if(modal.dataset.bound) return;
+      modal.dataset.bound='true';
+      document.querySelector('#auth-close').onclick=()=>this.close();
+      document.querySelector('#auth-switch').onclick=()=>{
+        this.signUp=!this.signUp;
+        document.querySelector('#auth-title').textContent=this.signUp?'Create account':'Sign in';
+        document.querySelector('#auth-submit').textContent=this.signUp?'Create account':'Sign in';
+        document.querySelector('#auth-switch-copy').textContent=this.signUp?'Already have an account?':'New to REBOOT?';
+        document.querySelector('#auth-switch').textContent=this.signUp?'Sign in':'Create an account';
+      };
+      document.querySelector('#auth-form').onsubmit=async event=>{
+        event.preventDefault();
+        const email=document.querySelector('#auth-email').value.trim();
+        const password=document.querySelector('#auth-password').value;
+        const error=document.querySelector('#auth-error');
+        error.textContent='';
+        try{
+          if(this.signUp) await this.service.createUserWithEmailAndPassword(email,password);
+          else await this.service.signInWithEmailAndPassword(email,password);
+          this.close();
+          App.enter();
+        }catch(e){error.textContent=this.message(e)}
+      };
+      document.querySelector('#google-sign-in').onclick=async()=>{
+        const error=document.querySelector('#auth-error');
+        error.textContent='';
+        try{
+          await this.service.signInWithPopup(new firebase.auth.GoogleAuthProvider());
+          this.close();
+          App.enter();
+        }catch(e){error.textContent=this.message(e)}
+      };
+    },
+    message(error){
+      return ({
+        'auth/email-already-in-use':'That email already has an account.',
+        'auth/invalid-credential':'Email or password is incorrect.',
+        'auth/invalid-email':'Enter a valid email address.',
+        'auth/popup-blocked':'Google sign-in was blocked. Allow popups and try again.',
+        'auth/popup-closed-by-user':'Google sign-in was cancelled.',
+        'auth/weak-password':'Use a password with at least 6 characters.'
+      })[error.code] || 'Could not sign in. Please try again.';
+    },
+    open(){this.bindModal();document.querySelector('#auth-modal').hidden=false;document.querySelector('#auth-email').focus()},
+    close(){document.querySelector('#auth-modal').hidden=true;document.querySelector('#auth-error').textContent=''},
+    async load(){
+      const token=await this.token();
+      if(!token) return;
+      const response=await fetch('./api/state',{headers:{Accept:'application/json',Authorization:`Bearer ${token}`}});
+      if(!response.ok) throw new Error('Cloud state could not be loaded');
+      const saved=await response.json();
+      if(saved.state && typeof saved.state==='object'){
+        state={...clone(defaults),...saved.state};
+        localStorage.setItem(KEY,JSON.stringify(state));
+      }
+    },
+    async token(){
+      return this.user ? this.user.getIdToken() : null;
+    },
+    updateUi(){
+      const headerAuth=document.querySelector('#header-auth');
+      const appAuthLogin=document.querySelector('#app-auth-login');
+      const appLogout=document.querySelector('#app-logout');
+      const accountName=document.querySelector('#account-name');
+      headerAuth.hidden=false;
+      headerAuth.textContent=this.user?'Log out':'Sign in';
+      headerAuth.onclick=()=>this.user?this.logout():this.open();
+      appAuthLogin.hidden=Boolean(this.user);
+      appAuthLogin.onclick=()=>this.open();
+      if(this.mode==='cloud'){
+        appLogout.textContent='Log out';
+        appLogout.hidden=!this.user;
+        appLogout.onclick=()=>this.logout();
+        accountName.textContent=this.user?.email||'';
+      }else{
+        appLogout.textContent='Log out';
+        appLogout.hidden=true;
+        accountName.textContent='';
+      }
+    },
+    async logout(){
+      clearTimeout(this.saveTimer);
+      if(this.service) await this.service.signOut();
+      App.close();
+      toast('Signed out');
+    },
+    queueSave(){
+      if(this.mode!=='cloud' || !this.user) return;
+      clearTimeout(this.saveTimer);
+      this.saveTimer=setTimeout(()=>this.persist(),500);
+    },
+    async persist(){
+      try{
+        const token=await this.token();
+        if(!token) return;
+        const response=await fetch('./api/state',{
+          method:'PUT',headers:{'Content-Type':'application/json',Authorization:`Bearer ${token}`},
+          body:JSON.stringify({state})
+        });
+        if(!response.ok) throw new Error();
+        this.syncStatus='Cloud sync active';
+      }catch{
+        this.syncStatus='Cloud sync unavailable';
+      }
+    }
+  };
+  const save=()=>{localStorage.setItem(KEY,JSON.stringify(state));Auth.queueSave()};
   function applyTheme(theme){
     state.theme=theme;document.documentElement.dataset.theme=theme;
     document.querySelector('meta[name="theme-color"]').setAttribute('content',theme==='dark'?'#101311':'#F3F4EE');
@@ -86,10 +288,20 @@ const REBOOT = (() => {
   };
 
   const App={
-    open(){
+    async open(){
+      await Auth.init();
+      if(!Auth.user){
+        Auth.open();
+        return;
+      }
       if(!state.onboardingDone){Onboarding.open(()=>this.enter())}else this.enter();
     },
+    restoreView(){
+      const match=location.hash.match(/^#app\/(dashboard|habits|focus|challenges|progress|journal|settings)$/);
+      if(match) state.lastView=match[1];
+    },
     enter(){
+      document.body.classList.remove('auth-restoring');
       const header=document.querySelector('#site-header');
       const main=document.querySelector('main');
       const footer=document.querySelector('.site-footer');
@@ -98,6 +310,7 @@ const REBOOT = (() => {
       this.navigate(state.lastView||'dashboard');
     },
     close(){
+      document.body.classList.remove('auth-restoring');
       const header=document.querySelector('#site-header');
       const main=document.querySelector('main');
       const footer=document.querySelector('.site-footer');
@@ -106,8 +319,13 @@ const REBOOT = (() => {
       document.querySelector('#app-shell').hidden=true;document.querySelector('#app-shell').style.display='none';
     },
     navigate(view){
+      if(!Auth.user){
+        Auth.open();
+        return;
+      }
       const views=['dashboard','habits','focus','challenges','progress','journal','settings']; if(!views.includes(view))view='dashboard';
       UI.current=view;state.lastView=view;save();
+      if(location.hash!==`#app/${view}`) history.replaceState({view},'',`#app/${view}`);
       document.querySelectorAll('[data-view]').forEach(b=>b.classList.toggle('active',b.dataset.view===view));
       document.querySelector('#app-title').textContent=({dashboard:'Dashboard',habits:'Habit tracker',focus:'Focus timer',challenges:'Detox challenges',progress:'Progress',journal:'Daily journal',settings:'Settings'})[view];
       const content=document.querySelector('#app-content');content.focus({preventScroll:true});
@@ -181,15 +399,24 @@ const REBOOT = (() => {
     focusMinutes(day){
       return state.focusSessions.filter(s=>s.date===day).reduce((n,s)=>n+Number(s.minutes||0),0);
     },
-    toggleHabit(id){
-      const day=today();state.completions[day]=state.completions[day]||[];const i=state.completions[day].indexOf(id);i>=0?state.completions[day].splice(i,1):state.completions[day].push(id);save();
+    toggleHabit(id,frequency='daily'){
+      const key=periodKey(frequency);
+      state.completions[key]=state.completions[key]||[];
+      const i=state.completions[key].indexOf(id);
+      i>=0?state.completions[key].splice(i,1):state.completions[key].push(id);
+      save();
     },
     habits(el){
-      el.innerHTML=`<div class="view-grid"><section class="card span-8"><h3>Daily habits</h3><div class="habits-list">${state.habits.map(h=>`<div class="habit-row ${state.completions[today()]?.includes(h.id)?'done':''}" data-habit="${h.id}"><button class="habit-check" type="button" aria-label="Complete ${esc(h.name)}">✓</button><span class="habit-name">${esc(h.name)}</span><div class="row-actions"><button class="small-icon edit-habit" title="Edit habit" type="button">✎</button><button class="small-icon delete-habit" title="Delete habit" type="button">×</button></div></div>`).join('')||'<p>No habits yet.</p>'}</div></section><section class="card span-4"><h3>Add a habit</h3><form id="habit-form" class="form-grid"><label>Habit name<input name="name" required maxlength="70" placeholder="e.g. Phone-free breakfast"></label><button class="btn btn-primary" type="submit">Add habit</button></form></section><section class="card span-12"><h3>Previous 7 days</h3><div class="bar-chart">${Progress.lastSeven().map(d=>`<div style="height:${d.pct}%" title="${d.label}: ${d.pct}%"><span>${d.label}</span></div>`).join('')}</div></section></div>`;
-      el.querySelectorAll('.habit-row').forEach(row=>row.querySelector('.habit-check').onclick=()=>{Views.toggleHabit(row.dataset.habit);Views.habits(el)});
+      const frequency=el.dataset.habitFrequency||'daily';
+      const key=periodKey(frequency);
+      const periodLabel={daily:'today',weekly:'this week',monthly:'this month'}[frequency];
+      el.dataset.habitFrequency=frequency;
+      el.innerHTML=`<div class="view-grid"><section class="card span-8"><div class="habit-view-heading"><div><p class="eyebrow">Habit rhythm</p><h3>My habits</h3></div><div class="frequency-tabs" aria-label="Habit frequency">${['daily','weekly','monthly'].map(value=>`<button type="button" data-frequency="${value}" class="${frequency===value?'active':''}">${value[0].toUpperCase()+value.slice(1)}</button>`).join('')}</div></div><p class="habit-period-copy">Showing ${periodLabel}. Complete a habit once for each selected period.</p><div class="habits-list">${state.habits.filter(h=>h.frequency===frequency).map(h=>`<div class="habit-row ${state.completions[key]?.includes(h.id)?'done':''}" data-habit="${h.id}" data-frequency="${frequency}"><button class="habit-check" type="button" aria-label="Complete ${esc(h.name)}">✓</button><span class="habit-name">${esc(h.name)}</span><div class="row-actions"><button class="small-icon edit-habit" title="Edit habit" type="button">✎</button><button class="small-icon delete-habit" title="Delete habit" type="button">×</button></div></div>`).join('')||`<p>No ${frequency} habits yet.</p>`}</div></section><section class="card span-4"><h3>Add a habit</h3><form id="habit-form" class="form-grid"><label>Habit name<input name="name" required maxlength="70" placeholder="e.g. Phone-free breakfast"></label><label>Frequency<select name="frequency"><option value="daily" ${frequency==='daily'?'selected':''}>Daily</option><option value="weekly" ${frequency==='weekly'?'selected':''}>Weekly</option><option value="monthly" ${frequency==='monthly'?'selected':''}>Monthly</option></select></label><button class="btn btn-primary" type="submit">Add habit</button></form></section><section class="card span-12"><h3>Previous 7 days</h3><div class="bar-chart">${Progress.lastSeven().map(d=>`<div style="height:${d.pct}%" title="${d.label}: ${d.pct}%"><span>${d.label}</span></div>`).join('')}</div></section></div>`;
+      el.querySelectorAll('[data-frequency]').forEach(button=>button.onclick=()=>{el.dataset.habitFrequency=button.dataset.frequency;Views.habits(el)});
+      el.querySelectorAll('.habit-row').forEach(row=>row.querySelector('.habit-check').onclick=()=>{Views.toggleHabit(row.dataset.habit,row.dataset.frequency);Views.habits(el)});
       el.querySelectorAll('.delete-habit').forEach(b=>b.onclick=e=>{const id=e.target.closest('.habit-row').dataset.habit;if(confirm('Delete this habit?')){state.habits=state.habits.filter(h=>h.id!==id);save();Views.habits(el)}});
       el.querySelectorAll('.edit-habit').forEach(b=>b.onclick=e=>{const row=e.target.closest('.habit-row'),habit=state.habits.find(h=>h.id===row.dataset.habit),name=prompt('Edit habit',habit.name);if(name?.trim()){habit.name=name.trim();save();Views.habits(el)}});
-      el.querySelector('#habit-form').onsubmit=e=>{e.preventDefault();const name=new FormData(e.target).get('name').trim();if(!name)return;state.habits.push({id:'h'+Date.now(),name,done:false});save();Views.habits(el)};
+      el.querySelector('#habit-form').onsubmit=e=>{e.preventDefault();const data=new FormData(e.target),name=data.get('name').trim(),frequency=data.get('frequency');if(!name)return;state.habits.push({id:'h'+Date.now(),name,frequency,done:false});save();el.dataset.habitFrequency=frequency;Views.habits(el)};
     },
     focus(el){
       el.innerHTML=`<div class="view-grid"><section class="card span-7 timer-wrap"><div class="preset-row"><button type="button" data-minutes="25" class="active">25 min</button><button type="button" data-minutes="45">45 min</button><button type="button" data-minutes="60">60 min</button><button type="button" id="custom-timer">Custom</button></div><div class="timer-display" id="timer-display">25:00</div><div class="timer-controls"><button class="btn btn-primary" id="timer-start" type="button">Start</button><button class="btn" id="timer-pause" type="button">Pause</button><button class="btn" id="timer-reset" type="button">Reset</button></div></section><section class="card span-5"><h3>Focus history</h3><ul class="history-list">${state.focusSessions.slice(-8).reverse().map(s=>`<li><span>${esc(s.date)}</span><b>${esc(s.minutes)} min</b></li>`).join('')||'<li><span>No sessions yet</span></li>'}</ul></section></div>`;
@@ -197,8 +424,35 @@ const REBOOT = (() => {
     },
     challenges(el){
       const options=[{days:1,name:'24-hour reset',description:'One full day with intentional digital boundaries.'},{days:3,name:'3-day reset',description:'Notice patterns and build three calmer days.'},{days:7,name:'7-day reset',description:'A week of more conscious device use.'},{days:14,name:'14-day reset',description:'Give a new rhythm time to settle.'},{days:30,name:'30-day reset',description:'A month of deliberate, sustainable change.'}];
-      el.innerHTML=`<div class="view-grid"><section class="card span-12"><h3>Choose a detox challenge</h3><div class="challenge-grid">${options.map(o=>`<button class="challenge-option ${state.challenge?.days===o.days?'active':''}" data-challenge="${o.days}" type="button"><b>${esc(o.name)}</b><p>${esc(o.description)}</p></button>`).join('')}</div></section><section class="card span-12">${state.challenge?`<h3>${esc(state.challenge.name)}</h3><p>Day ${Math.min(state.challenge.day+1,state.challenge.days)} of ${state.challenge.days}</p><progress max="${state.challenge.days}" value="${state.challenge.day}" style="width:100%"></progress><form id="challenge-task" class="form-grid"><label><input type="checkbox" ${state.challenge.todayDone?'checked':''}> Today's task complete: keep one intentional offline block.</label><button class="btn btn-primary" type="submit">Save today's progress</button></form><button class="btn danger" id="challenge-restart" type="button">Restart / change challenge</button>`:'<p>Select a challenge above to begin.</p>'}</section></div>`;
-      el.querySelectorAll('[data-challenge]').forEach(b=>b.onclick=()=>{const o=options.find(x=>x.days===Number(b.dataset.challenge));state.challenge={...o,start:today(),day:0,todayDone:false};save();Views.challenges(el)});
+      el.innerHTML=`<div class="view-grid"><section class="card span-12 challenge-picker"><p class="eyebrow">Choose your reset</p><h3>What do you want to challenge yourself to?</h3><p class="challenge-intro">Choose a time period, then write the specific boundary or habit you want to keep.</p><div class="challenge-grid">${options.map(o=>`<button class="challenge-option ${state.challenge?.days===o.days&&!state.challenge.open?'active':''}" data-challenge="${o.days}" type="button"><b>${esc(o.name)}</b><p>${esc(o.description)}</p></button>`).join('')}<button class="challenge-option open-challenge ${state.challenge?.open?'active':''}" id="open-challenge" type="button"><b>Open challenge</b><p>Choose your own goal and duration.</p></button></div></section><section class="card span-12 challenge-active">${state.challenge?.open?`<p class="eyebrow">Open challenge</p><h3>${esc(state.challenge.name||'My challenge')}</h3>${state.challenge.goal?`<div class="challenge-goal"><span>My challenge</span><b>${esc(state.challenge.goal)}</b></div><p>Day ${Math.min(state.challenge.day+1,state.challenge.days)} of ${state.challenge.days}</p><progress max="${state.challenge.days}" value="${state.challenge.day}" style="width:100%"></progress><form id="challenge-task" class="form-grid"><label class="challenge-check"><input type="checkbox" ${state.challenge.todayDone?'checked':''}> Today's task complete: keep this challenge for today.</label><button class="btn btn-primary" type="submit">Save today's progress</button></form>`:`<form id="open-challenge-form" class="form-grid challenge-form"><label>What am I challenging myself to?<textarea name="goal" required maxlength="300" placeholder="For example: No alcohol for 30 days."></textarea></label><label>Challenge duration (days)<input name="days" type="number" min="1" max="365" value="24" required></label><button class="btn btn-primary" type="submit">Start open challenge</button></form>`}<button class="btn danger challenge-restart" id="challenge-restart" type="button">Restart / change challenge</button>`:state.challenge?`<p class="eyebrow">Active challenge</p><h3>${esc(state.challenge.name)}</h3><div class="challenge-goal"><span>My challenge</span><b>${esc(state.challenge.goal||'No goal added yet.')}</b></div><p>Day ${Math.min(state.challenge.day+1,state.challenge.days)} of ${state.challenge.days}</p><progress max="${state.challenge.days}" value="${state.challenge.day}" style="width:100%"></progress>${state.challenge.goal?`<form id="challenge-task" class="form-grid"><label class="challenge-check"><input type="checkbox" ${state.challenge.todayDone?'checked':''}> Today's task complete: keep this challenge for today.</label><button class="btn btn-primary" type="submit">Save today's progress</button></form>`:`<form id="challenge-goal-form" class="form-grid challenge-form"><label>What am I challenging myself to?<textarea name="goal" required maxlength="300" placeholder="For example: No alcohol for 24 hours."></textarea></label><button class="btn btn-primary" type="submit">Start challenge</button></form>`}<button class="btn danger challenge-restart" id="challenge-restart" type="button">Restart / change challenge</button>`:'<p>Select a challenge above to begin.</p>'}</section></div>`;
+      el.querySelectorAll('[data-challenge]').forEach(b=>b.onclick=()=>{const o=options.find(x=>x.days===Number(b.dataset.challenge));state.challenge={...o,start:today(),day:0,todayDone:false,goal:''};save();Views.challenges(el)});
+      el.querySelector('#open-challenge')?.addEventListener('click',()=>{
+        state.challenge={name:'Open challenge',open:true,start:today(),day:0,todayDone:false,goal:'',days:24};
+        save();Views.challenges(el);
+      });
+      const openForm=el.querySelector('#open-challenge-form');
+      if(openForm){
+        openForm.onsubmit=e=>{
+          e.preventDefault();
+          const data=new FormData(e.target),goal=data.get('goal').trim(),days=Math.round(Number(data.get('days')));
+          if(!goal||!Number.isFinite(days)||days<1||days>365)return;
+          state.challenge.goal=goal;
+          state.challenge.days=days;
+          state.challenge.name='Open challenge';
+          save();Views.challenges(el);
+        };
+      }
+      const goalForm=el.querySelector('#challenge-goal-form');
+      if(goalForm){
+        goalForm.onsubmit=e=>{
+          e.preventDefault();
+          const goal=new FormData(e.target).get('goal').trim();
+          if(!goal)return;
+          state.challenge.goal=goal;
+          save();
+          Views.challenges(el);
+        };
+      }
       const task=el.querySelector('#challenge-task');
       if(task){
         task.onsubmit=e=>{
@@ -206,7 +460,11 @@ const REBOOT = (() => {
           state.challenge.todayDone=e.target.querySelector('input').checked;
           if(state.challenge.todayDone){
             state.challenge.day=Math.min(state.challenge.days,state.challenge.day+1);
-            toast(state.challenge.day>=state.challenge.days?'Challenge complete — take a moment to celebrate.':"Today's task saved.");
+            const complete=state.challenge.day>=state.challenge.days;
+            toast(complete?'Challenge complete — take a moment to celebrate.':"Today's task saved.");
+            if(complete){
+                showNotification('REBOOT challenge complete','Take a moment to celebrate your reset.');
+            }
           }
           save();
           Views.challenges(el);
@@ -223,7 +481,22 @@ const REBOOT = (() => {
       el.querySelector('#journal-form').onsubmit=e=>{e.preventDefault();const fd=new FormData(e.target);const entry={date:new Date().toLocaleDateString(),reflection:fd.get('reflection').trim(),distractions:fd.get('distractions').trim(),achievements:fd.get('achievements').trim(),intentions:fd.get('intentions').trim()};if(!entry.reflection)return;state.journal.push(entry);save();toast('Journal entry saved');Views.journal(el)};
     },
     settings(el){
-      el.innerHTML=`<section class="card"><h3>Data & privacy</h3><p>Data is stored in this browser/device and does not automatically sync across devices.</p><div class="settings-row"><div><b>Export data</b><br><small>Download a JSON backup.</small></div><button class="btn" id="export-data" type="button">Export</button></div><div class="settings-row"><div><b>Import data</b><br><small>Restore a REBOOT backup.</small></div><label class="btn">Import<input id="import-data" type="file" accept="application/json" hidden></label></div><div class="settings-row"><div><b>Clear all data</b><br><small>Remove all saved REBOOT data from this browser.</small></div><button class="btn danger" id="clear-data" type="button">Clear</button></div></section>`;
+      const syncCopy=Auth.mode==='cloud'
+        ? (Auth.user?(Auth.syncStatus==='Cloud sync active'?'Signed in and synced with Cloudflare D1.':'Signed in. Cloud sync is temporarily unavailable.'):'Sign in to sync this account across devices.')
+        : 'Local mode: data is stored in this browser/device.';
+      el.innerHTML=`<section class="card"><h3>Account & sync</h3><p>${esc(syncCopy)}</p><p class="sync-status">${Auth.user?`Signed in as ${esc(Auth.user.email)}`:''}</p>${Auth.mode==='cloud'?`<div class="settings-row"><div><b>Firebase account</b><br><small>${Auth.user?'Manage this account using the sign-out controls.':'Authentication is required to sync.'}</small></div><button class="btn" id="account-action" type="button">${Auth.user?'Log out':'Sign in'}</button></div>`:''}</section><section class="card"><h3>Notifications</h3><p>Receive a browser notification when focus sessions and challenges finish.</p><div class="settings-row"><div><b>Focus & completion notifications</b><br><small>${state.notificationsEnabled?'Enabled':'Optional — only used after you allow them.'}</small></div><button class="btn" id="notification-toggle" type="button">${state.notificationsEnabled?'Disable':'Enable'}</button></div></section><section class="card"><h3>Data & privacy</h3><p>${Auth.mode==='cloud'?'Your account data is synced to Cloudflare D1 and remains available as a local backup in this browser.':'Data is stored in this browser/device and does not automatically sync across devices.'}</p><div class="settings-row"><div><b>Export data</b><br><small>Download a JSON backup.</small></div><button class="btn" id="export-data" type="button">Export</button></div><div class="settings-row"><div><b>Import data</b><br><small>Restore a REBOOT backup.</small></div><label class="btn">Import<input id="import-data" type="file" accept="application/json" hidden></label></div><div class="settings-row"><div><b>Clear all data</b><br><small>Remove all saved REBOOT data from this browser.</small></div><button class="btn danger" id="clear-data" type="button">Clear</button></div></section>`;
+      el.querySelector('#account-action')?.addEventListener('click',()=>Auth.user?Auth.logout():Auth.open());
+      el.querySelector('#notification-toggle').onclick=async()=>{
+        if(state.notificationsEnabled){state.notificationsEnabled=false;save();Views.settings(el);return;}
+        if(!('Notification' in window)){toast('Browser notifications are not supported');return;}
+        try{
+          const permission=await Notification.requestPermission();
+          if(permission!=='granted'){toast('Notification permission was not granted');return;}
+          state.notificationsEnabled=true;save();
+          await showNotification('REBOOT notifications enabled','You will receive notifications when focus sessions and challenges finish.');
+          toast('Notifications enabled');Views.settings(el);
+        }catch{toast('Could not enable notifications')}
+      };
       el.querySelector('#export-data').onclick=()=>{const blob=new Blob([JSON.stringify(state,null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=`reboot-${today()}.json`;a.click();URL.revokeObjectURL(url)};
       el.querySelector('#import-data').onchange=async e=>{const file=e.target.files[0];if(!file)return;try{const incoming=JSON.parse(await file.text());if(!incoming || typeof incoming!== 'object'||!Array.isArray(incoming.habits))throw new Error('Invalid backup');state={...clone(defaults),...incoming};save();toast('Backup imported');Views.settings(el)}catch(error){toast(error.message||'Could not import backup')}};
       el.querySelector('#clear-data').onclick=()=>{if(confirm('Clear all REBOOT data from this browser?')){localStorage.removeItem(KEY);state=clone(defaults);save();applyTheme(state.theme);toast('All local data cleared');App.navigate('dashboard')}};
@@ -240,20 +513,36 @@ const REBOOT = (() => {
   };
 
   const Timer={
+    wakeLock:null,
+    async requestWakeLock(){
+      if(!('wakeLock' in navigator)) return;
+      try{
+        this.wakeLock=await navigator.wakeLock.request('screen');
+      }catch{}
+    },
+    async releaseWakeLock(){
+      try{
+        await this.wakeLock?.release();
+      }catch{}
+      this.wakeLock=null;
+    },
     mount(el){
       let duration=25*60,remaining=duration,endAt=null,id=null,running=false;
       const display=el.querySelector('#timer-display');
       const paint=()=>{const m=Math.floor(remaining/60),s=remaining%60;display.textContent=`${m}:${String(s).padStart(2,'0')}`;document.title=running?`${display.textContent} — REBOOT`:'REBOOT'};
-      const stop=()=>{clearInterval(id);id=null;running=false;paint()};
+      const stop=()=>{clearInterval(id);id=null;running=false;Timer.releaseWakeLock();paint()};
       const tick=()=>{remaining=Math.max(0,Math.ceil((endAt-Date.now())/1000));paint();if(remaining<=0){stop();Timer.complete(duration/60)}};
-      el.querySelector('#timer-start').onclick=async()=>{if(running)return;if(remaining<=0)remaining=duration;running=true;endAt=Date.now()+remaining*1000;id=setInterval(tick,250);if('Notification' in window&&Notification.permission==='default')try{await Notification.requestPermission()}catch{}};
+      el.querySelector('#timer-start').onclick=()=>{if(running)return;if(remaining<=0)remaining=duration;running=true;endAt=Date.now()+remaining*1000;id=setInterval(tick,250);Timer.requestWakeLock()};
       el.querySelector('#timer-pause').onclick=()=>{if(!running)return;remaining=Math.max(0,Math.ceil((endAt-Date.now())/1000));stop()};
       el.querySelector('#timer-reset').onclick=()=>{stop();remaining=duration;paint()};
       el.querySelectorAll('[data-minutes]').forEach(b=>b.onclick=()=>{stop();duration=Number(b.dataset.minutes)*60;remaining=duration;el.querySelectorAll('[data-minutes]').forEach(x=>x.classList.toggle('active',x===b));paint()});
       el.querySelector('#custom-timer').onclick=()=>{const value=prompt('Minutes (1–180)',String(duration/60));const minutes=Number(value);if(Number.isFinite(minutes)&&minutes>=1&&minutes<=180){stop();duration=Math.round(minutes)*60;remaining=duration;el.querySelectorAll('[data-minutes]').forEach(x=>x.classList.remove('active'));paint()}else if(value!==null)toast('Enter a number from 1 to 180')};
+      document.addEventListener('visibilitychange',()=>{
+        if(document.visibilityState==='visible' && running) Timer.requestWakeLock();
+      });
       paint();
     },
-    complete(minutes){state.focusSessions.push({date:today(),minutes:Number(minutes),completedAt:new Date().toISOString()});save();toast('Focus session complete');if('Notification' in window&&Notification.permission==='granted')new Notification('REBOOT focus complete',{body:`${minutes} focused minutes recorded.`})}
+    complete(minutes){state.focusSessions.push({date:today(),minutes:Number(minutes),completedAt:new Date().toISOString()});save();toast('Focus session complete');showNotification('REBOOT focus complete',`${minutes} focused minutes recorded.`)}
   };
 
   // Wrap timer completion so it is recorded once and dashboard/history refresh naturally.
@@ -263,6 +552,8 @@ const REBOOT = (() => {
   window.REBOOT={state,save};
   document.addEventListener('DOMContentLoaded',()=>{
     UI.init();
+    Auth.init();
+    App.restoreView();
     if('serviceWorker' in navigator){
       const isStandalone=matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
       const isMobile=/Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
